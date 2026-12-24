@@ -31,3 +31,22 @@ subosc: $(c_files) $(h_files)
 .PHONY: clean
 clean:
 	rm -f subosc
+	rm -rf build/web
+
+# Only the portable signal path is shared. Browser I/O lives in web/.
+WEB_CC ?= emcc
+WEB_DIR := build/web
+WEB_ENGINE := $(addprefix src/,synth.c note.c oscillator.c envelope.c filter.c)
+WEB_EXPORTS := init controls render synth_note_on synth_note_off synth_all_notes_off
+
+.PHONY: web serve
+web: $(WEB_DIR)/engine.wasm
+	cp web/README.md web/index.html web/app.js web/processor.js web/style.css $(WEB_DIR)/
+
+$(WEB_DIR)/engine.wasm: web/engine.c $(WEB_ENGINE) $(WEB_ENGINE:.c=.h) Makefile
+	mkdir -p $(WEB_DIR)
+	$(WEB_CC) -std=c11 -Wall -Wextra -O2 -Isrc web/engine.c $(WEB_ENGINE) \
+		--no-entry -sSTANDALONE_WASM $(foreach fn,$(WEB_EXPORTS),-Wl,--export=$(fn)) -o $@
+
+serve: web
+	python3 -m http.server 8000 --bind 127.0.0.1 --directory $(WEB_DIR)
