@@ -8,14 +8,14 @@ The subosc workflow finishing does not mean Azure has finished.
 
 1. Merge the workflow into subosc main. In Actions, select **Publish subosc demo**,
    run from main, enter **v0.1.0** and keep **dry_run** checked. Inspect the artifact.
-2. In subosc Settings → Environments, create **notebook**. Under deployment branches
+2. In subosc Settings → Environments, create **web**. Under deployment branches
    and tags, allow the branch **main** and tags matching `v*.*.*` only. Restrict
    release tag creation to trusted maintainers with a tag ruleset. Anyone able
    to run arbitrary workflow code on a permitted ref could use this credential.
 3. Create an expiring fine-grained token owned by rbn. Select only **richnyman.com**
    and grant repository **Contents** read/write. No workflow editing permissions
    are needed. This token can write website contents beyond the demo folder.
-   Save it as the **notebook** environment secret **NOTEBOOK_PUBLISH_TOKEN**
+   Save it as the **web** environment secret **NOTEBOOK_PUBLISH_TOKEN**
    in subosc. Never add it to a file or log. Rotate before expiry.
 4. Run the same manual workflow with **dry_run** unchecked to publish.
    Check the website's Actions run and https://richnyman.com/subosc/0.1.0/
