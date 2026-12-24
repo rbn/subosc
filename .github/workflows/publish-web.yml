@@ -1,0 +1,127 @@
+name: Publish subosc demo
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (for example v0.1.0)
+        required: true
+        type: string
+      dry_run:
+        description: Build and check only, without updating the website
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      commit: ${{ steps.release.outputs.commit }}
+    steps:
+      - name: Get workflow scripts and release history
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve the exact release commit
+        id: release
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo 'Expected vMAJOR.MINOR.PATCH'; exit 1;
+          }
+          commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$commit" = "$(git rev-parse HEAD)"
+          fi
+          git merge-base --is-ancestor "$commit" origin/main || {
+            echo 'Merge the release commit into main first.'; exit 1;
+          }
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          git worktree add --detach "$RUNNER_TEMP/release" "$commit"
+
+      - name: Set up Emscripten 4.0.23 and build the tagged source
+        run: |
+          sdk="$RUNNER_TEMP/emsdk"
+          git clone --depth 1 --branch 4.0.23 https://github.com/emscripten-core/emsdk.git "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56
+          "$sdk/emsdk" install 4.0.23
+          "$sdk/emsdk" activate 4.0.23
+          source "$sdk/emsdk_env.sh"
+          make -C "$RUNNER_TEMP/release" web
+
+      - name: Check browser files and exercise the audio worklet
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/release/build/web"
+          for file in index.html engine.wasm processor.js app.js style.css README.md; do
+            test -s "$file" && test ! -L "$file" || exit 1
+          done
+          sed -i "s|href=\"https://github.com/rbn/subosc\"|href=\"https://github.com/rbn/subosc/tree/v$VERSION\"|" index.html
+          grep -Fq "https://github.com/rbn/subosc/tree/v$VERSION" index.html
+          node --input-type=module --check < app.js
+          node "$GITHUB_WORKSPACE/ci/check-worklet.mjs"
+          mkdir "$RUNNER_TEMP/demo"
+          cp index.html engine.wasm processor.js app.js style.css README.md "$RUNNER_TEMP/demo/"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: subosc-${{ steps.release.outputs.version }}
+          path: ${{ runner.temp }}/demo/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' || !inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: notebook
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: subosc-${{ needs.build.outputs.version }}
+          path: demo
+
+      - name: Check out the notebook
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: rbn/richnyman.com
+          ref: main
+          path: site
+          token: ${{ secrets.NOTEBOOK_PUBLISH_TOKEN }}
+
+      - name: Publish only this version and trigger the Azure workflow
+        working-directory: site
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          SOURCE_SHA: ${{ needs.build.outputs.commit }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          dest="public/subosc/$VERSION"
+          mkdir -p "$dest"
+          for file in index.html engine.wasm processor.js app.js style.css README.md; do
+            test -f "../demo/$file" && test ! -L "../demo/$file" || exit 1
+            cp "../demo/$file" "$dest/"
+            git add -- "$dest/$file"
+          done
+          if git diff --cached --quiet; then
+            echo "v$VERSION is already up to date."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Publish subosc v$VERSION" -m "Source: rbn/subosc@$SOURCE_SHA"
+          git push origin HEAD:main
