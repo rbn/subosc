@@ -101,7 +101,7 @@ jobs:
           repository: rbn/richnyman.com
           ref: main
           path: site
-          token: ${{ secrets.NOTEBOOK_PUBLISH_TOKEN }}
+          token: ${{ secrets.WEB_PUBLISH_TOKEN }}
 
       - name: Publish only this version and trigger the Azure workflow
         working-directory: site
