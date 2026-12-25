@@ -1,7 +1,7 @@
 # Browser releases
 
 The notebook publishes a demo when this workflow commits a version directory to
-`rbn/richnyman.com` on main. The website's existing Azure workflow handles deployment.
+`rbn/nymanr.com` on main. The website's existing Azure workflow handles deployment.
 The subosc workflow finishing does not mean Azure has finished.
 
 ## One-time setup
@@ -12,13 +12,13 @@ The subosc workflow finishing does not mean Azure has finished.
    and tags, allow the branch **main** and tags matching `v*.*.*` only. Restrict
    release tag creation to trusted maintainers with a tag ruleset. Anyone able
    to run arbitrary workflow code on a permitted ref could use this credential.
-3. Create an expiring fine-grained token owned by rbn. Select only **richnyman.com**
+3. Create an expiring fine-grained token owned by rbn. Select only **nymanr.com**
    and grant repository **Contents** read/write. No workflow editing permissions
    are needed. This token can write website contents beyond the demo folder.
    Save it as the **web** environment secret **NOTEBOOK_PUBLISH_TOKEN**
    in subosc. Never add it to a file or log. Rotate before expiry.
 4. Run the same manual workflow with **dry_run** unchecked to publish.
-   Check the website's Actions run and https://richnyman.com/subosc/0.1.0/
+   Check the website's Actions run and https://nymanr.com/subosc/0.1.0/
    (replace the version with the one you published).
 
 ## Future releases
